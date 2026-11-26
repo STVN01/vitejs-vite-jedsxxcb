@@ -6,6 +6,7 @@ import {
   pointsLeftAcross,
 } from './lib/leverage';
 import { matchFromRubric, WEIGHTS, type RubricKey } from './lib/score';
+import type { ProjectIdea } from "./lib/project.ts";
 
 const LABELS: Record<RubricKey, string> = {
   technical_skills: 'Technical skills',
@@ -95,6 +96,7 @@ export default function App() {
   const [draft, setDraft] = useState(starting.draft);
   const [saved, setSaved] = useState(starting.saved);
   const [note, setNote] = useState('');
+  const [project, setProject] = useState<ProjectIdea | null>(null);
 
   useEffect(() => {
     const memory: Memory = { draftTitle, draftCv, draftJob, draft, saved };
@@ -146,6 +148,27 @@ export default function App() {
     );
   }
 
+  async function suggestProject() {
+    setNote("Writing a project...");
+    const response = await fetch("/api/project", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gap: alone, cv: draftCv, job: draftJob }),
+    });
+    if (!response.ok) {
+      setNote("The server did not return a project.");
+      return;
+    }
+    const payload = (await response.json()) as {
+      project: ProjectIdea;
+      source: string;
+    };
+    setProject(payload.project);
+    setNote(
+      payload.source === "model" ? "Project from the model." : "Project from the stand-in.",
+    );
+  }
+
   return (
     <main className="page">
       <section className="summary">
@@ -163,6 +186,14 @@ export default function App() {
         ) : (
           <p className="lever">Save a role to compare.</p>
         )}
+
+{project !== null ? (
+  <div className="lever">
+    <p>{project.title}</p>
+    <p>{project.task}</p>
+    <p>{project.proof}</p>
+  </div>
+) : null}
 
         <div className="saved">
           {saved.map((role, index) => (
@@ -217,9 +248,11 @@ export default function App() {
             </label>
           ))}
         </div>
-
-        <button type="button" className="add" onClick={readText}>
-          Read the text
+      <button type="button" className="add" onClick={readText}>
+        Read the text
+        </button>
+        <button type="button" className="add" onClick={suggestProject}>
+        Suggest a project
         </button>
         {note !== '' ? <p className="lever">{note}</p> : null}
         <button type="button" className="add" onClick={addRole}>
