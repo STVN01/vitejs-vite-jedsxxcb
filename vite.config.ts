@@ -5,6 +5,8 @@ import { suggestScores } from './src/lib/suggest.ts';
 import type { RubricKey } from './src/lib/score.ts';
 import { projectForGap } from "./src/lib/project.ts";
 import type { ProjectIdea } from "./src/lib/project.ts";
+import { questionsForGap } from "./src/lib/interview.ts";
+import type { InterviewQuestion } from "./src/lib/interview.ts";
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -106,6 +108,49 @@ async function askProject(gap: string, cv: string, job: string, apiKey: string) 
   return asProject(JSON.parse(text));
 }
 
+function asQuestions(value: unknown): InterviewQuestion[] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const questions: InterviewQuestion[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const record = item as Record<string, unknown>;
+    if (typeof record.question !== "string") return null;
+    if (typeof record.listenFor !== "string") return null;
+    questions.push({ question: record.question, listenFor: record.listenFor });
+  }
+  return questions;
+}
+
+async function askInterview(gap: string, cv: string, job: string, apiKey: string) {
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "openai/gpt-oss-20b",
+      temperature: 0,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "Write two interview questions that test the named gap. Return only JSON: {\"questions\":[{\"question\":\"\",\"listenFor\":\"\"},{\"question\":\"\",\"listenFor\":\"\"}]}. Each field is one sentence. Do not return scores.",
+        },
+        { role: "user", content: `Gap: ${gap}\n\nCV:\n${cv}\n\nJob:\n${job}` },
+      ],
+    }),
+  });
+  if (!response.ok) throw new Error(`Groq replied ${response.status}`);
+  const data = (await response.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const text = data.choices?.[0]?.message?.content ?? "";
+  const parsed = JSON.parse(text) as { questions?: unknown };
+  return asQuestions(parsed.questions);
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
@@ -118,7 +163,8 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use(async (req, res, next) => {
             const isSuggest = req.url === "/api/suggest";
 const isProject = req.url === "/api/project";
-if (req.method !== "POST" || (!isSuggest && !isProject)) {
+const isInterview = req.url === "/api/interview";
+if (req.method !== "POST" || (!isSuggest && !isProject && !isInterview)) {
   next();
   return;
 }
@@ -155,6 +201,33 @@ if (isProject) {
   res.end(JSON.stringify({ project, source }));
   return;
 }
+
+if (isInterview) {
+  const gap =
+    body.gap === "technical_skills" ||
+    body.gap === "experience_relevance" ||
+    body.gap === "education_fit" ||
+    body.gap === "evidence_quality"
+      ? body.gap
+      : "evidence_quality";
+  let questions = questionsForGap(gap);
+  let source = "stand-in";
+  if (env.GROQ_API_KEY) {
+    try {
+      const fromModel = await askInterview(gap, cv, job, env.GROQ_API_KEY);
+      if (fromModel) {
+        questions = fromModel;
+        source = "model";
+      }
+    } catch {
+      source = "stand-in";
+    }
+  }
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ questions, source }));
+  return;
+}
+
             let scores = suggestScores(cv, job);
             let source = 'stand-in';
             let detail = 'No GROQ_API_KEY in .env.';
