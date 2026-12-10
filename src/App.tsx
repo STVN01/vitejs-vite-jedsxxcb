@@ -7,6 +7,7 @@ import {
 } from './lib/leverage';
 import { matchFromRubric, WEIGHTS, type RubricKey } from './lib/score';
 import type { ProjectIdea } from "./lib/project.ts";
+import type { InterviewQuestion } from "./lib/interview.ts";
 
 const LABELS: Record<RubricKey, string> = {
   technical_skills: 'Technical skills',
@@ -97,6 +98,7 @@ export default function App() {
   const [saved, setSaved] = useState(starting.saved);
   const [note, setNote] = useState('');
   const [project, setProject] = useState<ProjectIdea | null>(null);
+  const [questions, setQuestions] = useState<InterviewQuestion[] | null>(null);
 
   useEffect(() => {
     const memory: Memory = { draftTitle, draftCv, draftJob, draft, saved };
@@ -169,6 +171,29 @@ export default function App() {
     );
   }
 
+  async function suggestInterview() {
+    setNote("Writing questions...");
+    const response = await fetch("/api/interview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gap: alone, cv: draftCv, job: draftJob }),
+    });
+    if (!response.ok) {
+      setNote("The server did not return questions.");
+      return;
+    }
+    const payload = (await response.json()) as {
+      questions: InterviewQuestion[];
+      source: string;
+    };
+    setQuestions(payload.questions);
+    setNote(
+      payload.source === "model"
+        ? "Questions from the model."
+        : "Questions from the stand-in.",
+    );
+  }
+
   return (
     <main className="page">
       <section className="summary">
@@ -192,6 +217,16 @@ export default function App() {
     <p>{project.title}</p>
     <p>{project.task}</p>
     <p>{project.proof}</p>
+  </div>
+) : null}
+
+{questions !== null ? (
+  <div className="lever">
+    {questions.map((item) => (
+      <p key={item.question}>
+        {item.question} Listen for: {item.listenFor}
+      </p>
+    ))}
   </div>
 ) : null}
 
@@ -253,6 +288,9 @@ export default function App() {
         </button>
         <button type="button" className="add" onClick={suggestProject}>
         Suggest a project
+        </button>
+        <button type="button" className="add" onClick={suggestInterview}>
+        Suggest interview questions
         </button>
         {note !== '' ? <p className="lever">{note}</p> : null}
         <button type="button" className="add" onClick={addRole}>
