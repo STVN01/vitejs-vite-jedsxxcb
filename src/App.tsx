@@ -8,6 +8,7 @@ import {
 import { matchFromRubric, WEIGHTS, type RubricKey } from './lib/score';
 import type { ProjectIdea } from "./lib/project.ts";
 import type { InterviewQuestion } from "./lib/interview.ts";
+import type { StudyPlan } from "./lib/plan.ts";
 
 const LABELS: Record<RubricKey, string> = {
   technical_skills: 'Technical skills',
@@ -99,6 +100,7 @@ export default function App() {
   const [note, setNote] = useState('');
   const [project, setProject] = useState<ProjectIdea | null>(null);
   const [questions, setQuestions] = useState<InterviewQuestion[] | null>(null);
+  const [plan, setPlan] = useState<StudyPlan | null>(null);
 
   useEffect(() => {
     const memory: Memory = { draftTitle, draftCv, draftJob, draft, saved };
@@ -194,6 +196,29 @@ export default function App() {
     );
   }
 
+  async function suggestPlan() {
+    setNote("Writing a plan...");
+    const response = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gap: alone, cv: draftCv, job: draftJob }),
+    });
+    if (!response.ok) {
+      setNote("The server did not return a plan.");
+      return;
+    }
+    const payload = (await response.json()) as {
+      plan: StudyPlan;
+      source: string;
+    };
+    setPlan(payload.plan);
+    setNote(
+      payload.source === "model"
+        ? "Plan from the model."
+        : "Plan from the stand-in.",
+    );
+  }
+
   return (
     <main className="page">
       <section className="summary">
@@ -227,6 +252,16 @@ export default function App() {
         {item.question} Listen for: {item.listenFor}
       </p>
     ))}
+  </div>
+) : null}
+
+{plan !== null ? (
+  <div className="lever">
+    <p>{plan.title}</p>
+    {plan.steps.map((step) => (
+      <p key={step}>{step}</p>
+    ))}
+    <p>{plan.hours}</p>
   </div>
 ) : null}
 
@@ -292,9 +327,12 @@ export default function App() {
         <button type="button" className="add" onClick={suggestInterview}>
         Suggest interview questions
         </button>
+        <button type="button" className="add" onClick={suggestPlan}>
+        Suggest a study plan
+        </button>
         {note !== '' ? <p className="lever">{note}</p> : null}
         <button type="button" className="add" onClick={addRole}>
-          Save this role
+        Save this role
         </button>
       </section>
     </main>
